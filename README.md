@@ -1,10 +1,18 @@
 # Claude Code 一键启动器
 
-Windows 10/11 x64 的 Electron 桌面启动器。首次运行安装 Node.js 22 和 Claude Code，保存用户提供的 Anthropic API Key；此后双击桌面图标，在选定目录打开独立 PowerShell 终端进入 Claude 对话。
+Windows 10/11 x64 的 Electron 桌面启动器。`1.0.1` 使用 DeepSeek 的 Anthropic 兼容接口运行 Claude Code；首次安装 Node.js 22 和 Claude Code，之后双击图标在选定目录打开独立 PowerShell 对话。
+
+## 1.0.1 的凭证与模型
+
+- 模型入口：`https://api.deepseek.com/anthropic`；主模型为 `deepseek-flash[1m]`，轻量及子任务模型为 `deepseek-flash`。启动时覆盖继承的 Anthropic、云平台及模型配置，不把 Gitee 发布凭证传给 Claude 进程。
+- 当前分发要求是**内置发布者提供的 DeepSeek Key 和 Gitee 凭证**。它们只注入构建产物，不写入源码或 git 历史；构建工具在系统临时目录生成 `bundled-secrets.json`，通过 Electron resources 打包。
+- **内置凭证不是安全保密方案，任何拿到 exe 的人都可能提取并使用它们。DeepSeek 凭证可能产生费用，Gitee 发布凭证可能暴露仓库写权限；即使仓库私有也一样。只向可信用户分发。** 若凭证泄露，应撤销并重新发包；恢复私有无法撤回已经下载的安装包。
+- 用户自行覆盖的 DeepSeek Key 使用 Electron `safeStorage` / Windows DPAPI 保存到 `%APPDATA%/my-claude-launcher/settings.json`。DPAPI 仅保护本地设置，不保护安装包中的内置凭证。
+- 从 `1.0.0` 升级时保留工作目录和下载源，使用包内 DeepSeek Key 替换旧的 Anthropic 配置；`1.0.1` 保存的自定义 DeepSeek Key 在后续重启和更新时保留。
 
 ## 开发与打包
 
-开发机使用 Node.js 22+。打包和最终验收推荐 Windows x64：
+开发机使用 Node.js 22+：
 
 ```powershell
 npm ci
@@ -13,67 +21,50 @@ npm start
 npm run dist:win
 ```
 
-下载 Electron 受限时，可在当前 PowerShell 会话设置镜像后重新安装；不要关闭 TLS 校验：
+普通 `dist:win` 不包含内置凭证；运行时需要自行填写 DeepSeek Key，也不能匿名更新私有仓库。需要明确内置凭证的分发包时，在 Windows PowerShell 会话设置环境变量并使用显式开关：
 
 ```powershell
-$env:ELECTRON_MIRROR = 'https://npmmirror.com/mirrors/electron/'
-npm install
+$env:DEEPSEEK_API_KEY = '你的 DeepSeek Key'
+$env:GITEE_TOKEN = '你的 Gitee 凭证'
+.\scripts\release.ps1 -PrepareOnly -EmbedCredentials
 ```
 
-`dist/` 包含 `my-claude-launcher-1.0.0-setup.exe`、对应 `.blockmap` 和 `latest.yml`。安装程序自动创建桌面和开始菜单快捷方式。`npm start` 默认打开设置向导；macOS/Linux 只能预览界面和跑 JavaScript 测试，不能执行 Windows 安装/启动逻辑。未签名安装包可能触发 SmartScreen；正式分发请使用代码签名，不要指引用户关闭系统防护。
+构建产物为 `dist/my-claude-launcher-1.0.1-setup.exe`、`.blockmap` 和 `latest.yml`。凭证资源位于包内，不能因源码中没有密钥就把 exe 当作可公开分发的文件。
+
+下载 Electron 受限时可使用可信镜像，但不要关闭 TLS 或哈希校验。macOS 可以用已校验的 Windows Electron、7zip 和 NSIS 工具链交叉构建；不能在 Mac 上验证 Windows 安装、DPAPI 或终端启动。未签名安装包可能触发 SmartScreen，正式分发建议代码签名，不要要求用户关闭系统防护。
 
 ## 用户使用
 
-1. 安装启动器，首次打开填写 API Key。可选择 npm 官方源或 npmmirror，选择 Claude 的工作目录。
-2. 点击“安装并保存配置”。已有可用 Node.js 22+ 时复用，否则下载 Node 官方 Windows ZIP，校验官方 SHA256 后放入启动器私有目录；Claude 同样安装在私有 npm prefix 中。
-3. 点击“进入 Claude 对话”。后续双击图标自动检查环境和启动器更新，然后打开终端；发现更新时询问是否下载，下载后再次询问是否安装。
+1. 首次打开，含内置凭证的版本可直接留空；也可填写自己的 DeepSeek Key。选择 npm 下载源和工作目录。
+2. 点击“安装并保存配置”。复用可用的 Node.js 22+；否则下载官方 Windows ZIP，校验 SHA256 后安装到启动器私有环境。Claude Code 安装在私有 npm prefix 中，不改系统 PATH 或全局用户环境变量，不需要管理员权限。
+3. 点击“进入 Claude 对话”。日常双击图标检查真实环境及启动器更新，再启动终端；发现更新会分别询问是否下载、是否安装。启动器不绕过 Claude 的首次安全确认。
 
-密钥由 Electron `safeStorage` 使用 Windows DPAPI 加密，保存在 `%APPDATA%/my-claude-launcher/settings.json`，只向启动的 Claude 进程注入 `ANTHROPIC_API_KEY`，不修改全局用户环境变量。API Key 需要有效账户及额度；启动器不代办账户或绕过 Claude 的首次安全确认。DPAPI 不能保护已被同一 Windows 账户控制的机器。不要把已保存的设置文件当作跨账户可迁移的配置。
-
-环境位于 `%APPDATA%/my-claude-launcher/env/`，不需要管理员权限、不依赖永久 PATH 刷新。每次启动检查真实版本与命令，不以 flag 文件判定成功；安装失败可以重试。卸载启动器不会主动删除用户密钥和私有环境，如需彻底清除，先确认上述目录后手动删除。
-
-重新配置或修复时运行：
+环境位于 `%APPDATA%/my-claude-launcher/env/`。卸载程序不主动删除该目录或密钥设置；彻底清除前请先确认目录。修复或改配置时，在实际 exe 路径后加 `--settings`，例如：
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\my-claude-launcher\My Claude Launcher.exe" --settings
 ```
 
-如果安装位置不同，从桌面快捷方式属性找到实际 exe 路径并添加 `--settings`。`scripts/launch.bat` 也可供外部调用，但必须先设置有效的 `MY_CLAUDE_COMMAND` 和 Node PATH；应用自身用 PowerShell 直接调用程序，避免 CMD 路径二次展开。
+## 私有 Gitee 更新与发布
 
-## Gitee 自动更新与发布
+`launcher-config.json` 指定 `whl555/my-claude-launcher`。内置 Gitee 凭证的版本通过鉴权 API 查询 Release 和附件，并按附件 ID 下载 `latest.yml` 与 exe；**私有仓库的网页附件地址加 access_token 仍会被拒绝，因此不使用那条下载链路**。更新器保留 SHA512 校验，禁用降级和差量下载，不在日志或 UI 输出完整凭证。
 
-1. 当前源码仓库是私有的 `whl555/my-claude-launcher`，已填写 `launcher-config.json`。当前更新实现使用匿名 Gitee API，**不能访问私有 Release**；等单独的最小权限更新凭证确认后再接鉴权，不内置发布 token。若要直接使用当前的匿名更新实现，更新附件必须放在公开仓库。配置示例：
+私有仓库的网页下载仍需 Gitee 登录。`1.0.0` 没有内置更新凭证，仓库恢复私有后需要先手动安装 `1.0.1`；后续具备鉴权的版本才能检查私有更新。
 
-```json
-{ "giteeRepo": "你的用户名/my-claude-launcher" }
-```
-
-2. 打包前配置仓库。留空表示关闭更新；发布脚本拒绝未配置或不匹配的仓库。`electron-builder.yml` 的 publish 项只用于生成 `latest.yml`，运行时通过 Gitee API 解析真正的 Release 附件目录，不把 `latest` 当成特殊版本标签。
-3. 每次发布递增 `package.json` 的稳定版本号 `x.y.z`。在 Windows PowerShell 中显式执行以下脚本才会上传；`GITEE_TOKEN` 仅用于发布，不打包到客户端：
+发布前递增稳定版本号，确保相应源码提交已推到 Gitee。以下操作才会上传：
 
 ```powershell
-$env:GITEE_TOKEN = '你的发布 token'
-.\scripts\release.ps1 -NotesFile .\release-notes.md
+.\scripts\release.ps1 -EmbedCredentials -NotesFile .\release-notes.md
 ```
 
-`release-notes.md` 是发布者自行创建的更新说明，也可不传 `-NotesFile`。脚本默认查询仓库默认分支，也可传 `-TargetCommitish <分支或提交>`；这不提交或推送本地源码，请先确保目标提交已在 Gitee。
+更新说明文件可省略；默认查询仓库默认分支，也可传 `-TargetCommitish <分支或提交>`。脚本先创建预发布 Release，上传 exe、blockmap 和 manifest，通过鉴权 API 回读 manifest，再提交必填的 tag/name/body 字段转为正式发布。失败项保留供检查，不自动删除或覆盖已有版本。源码推送与仓库可见性不会由发布脚本擅自修改。
 
-仅构建、检查产物，不发布：
+当前更新只覆盖启动器，不是 Claude Code 升级按钮；首次环境安装仍依赖 Node 官方站点和 npm 源，不是离线包。
 
-```powershell
-.\scripts\release.ps1 -PrepareOnly
-```
+## 验证
 
-脚本打包后创建 `v<版本>` 的预发布 Release，按 exe、blockmap、latest.yml 顺序以 multipart `file` 字段上传，确认附件目录兼容 generic provider 并回读 manifest，最后改成正式发布。客户端不会安装预发布或未上传完整的版本；网络失败不阻挡 Claude 启动。上传途中失败时预发布项保留供检查，不自动删除/覆盖已有版本。再次尝试前到 Gitee 检查，避免重复版本；实际附件额度、限流及单文件上限以自己的 Gitee 账户为准。
+`npm test` 使用 Node 内置测试工具：凭证和源校验、DeepSeek 环境覆盖、旧配置迁移、IPC 边界、私有附件 ID 解析、SHA512 清单、更新拒绝/超时和凭证脱敏，以及构建凭证与源码隔离。当前 15 项通过。
 
-客户端更新检查针对**启动器**，不是 Claude Code 包更新。安装器仅在缺失或验证失败时安装/修复 Claude；本版没有独立的 Claude 升级按钮。首次环境安装仍依赖 Node 官方站点与所选 npm 源能连通；不是离线安装包。
+已实查 DeepSeek 模型列表鉴权成功，包含 `deepseek-flash`；私有 Gitee 附件 API下载成功，网页附件加 token 返回 403。`1.0.1` 已交叉构建，已验证包内凭证资源、源码归档不含凭证、DeepSeek 路由和清单哈希；还通过打包后的更新器查询了真实私有 Release 并解析了鉴权安装包下载地址。实际发布状态以 Release 为准。Windows 实机安装、DPAPI、交互式 Claude 对话和完整更新安装流程仍需验收；本机没有 Windows / PowerShell 运行环境。
 
-## 验证范围
-
-`npm test` 使用 Node 内置测试工具，覆盖密钥/源校验、真实环境状态解析、PATH/凭据冲突、更新地址信任边界、更新失败/拒绝下载，以及模拟 Electron 安装完成后的可启动状态和 IPC 子 frame 拒绝。
-
-2026-12-05 本机验证：6 项测试全部通过，所有 JavaScript 文件通过 `node --check`，打包 YAML 通过已安装 electron-builder 的配置 schema 校验。已生成 `package-lock.json`；普通依赖已安装，但 Electron 二进制下载失败（官方下载报 `TypeError: fetch failed`，镜像下载未完成后停止），因此没有完成 Electron GUI 烟测，也没有生成 Windows exe。在网络可用的开发机执行 `npm ci` 会重新执行下载脚本；本次为了生成锁文件使用的 `--ignore-scripts` 不应沿用到正常安装。
-
-Windows 实机验收仍需检查：全新机器安装、已装 Node/损坏 Claude 修复、用户名和工作目录带空格/中文、无效 API Key、断网失败与重试、DPAPI 保存/重启读取，以及 Gitee 两个连续版本的上传/下载/重启更新。本机没有 PowerShell/Wine，因此 PowerShell 脚本运行和 Windows 打包均未验证；没有真实 token 时，不应把 API 文档核对或模拟测试当作发布成功。
-
-参考：[Claude 安装要求](https://code.claude.com/docs/en/setup)、[Gitee 官方 API 定义](https://gitee.com/api/v5/swagger_doc.json)。
+参考：[DeepSeek Claude Code 配置](https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code/)、[Gitee 官方 API](https://gitee.com/api/v5/swagger_doc.json)。

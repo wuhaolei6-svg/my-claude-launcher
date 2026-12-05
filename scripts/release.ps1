@@ -4,7 +4,8 @@ param(
     [string]$Repo,
     [string]$TargetCommitish,
     [string]$NotesFile,
-    [switch]$PrepareOnly
+    [switch]$PrepareOnly,
+    [switch]$EmbedCredentials
 )
 
 Set-StrictMode -Version 2.0
@@ -71,11 +72,27 @@ try {
     if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Only stable x.y.z versions are supported by this release script.' }
     $notes = 'Release v' + $version
     if ($NotesFile) { $notes = Get-Content -LiteralPath $NotesFile -Raw }
+    $bundleConfig = $null
     Push-Location $root
     try {
-        & npx.cmd electron-builder --win --x64 --publish never
+        $builderArgs = @('electron-builder', '--win', '--x64', '--publish', 'never')
+        if ($EmbedCredentials) {
+            # Explicit opt-in: the helper writes credentials outside source, not into tracked configuration.
+            $bundleConfig = & node.exe (Join-Path $PSScriptRoot 'build-bundled.js')
+            if ($LASTEXITCODE -ne 0 -or -not $bundleConfig) { throw 'Credential bundle creation failed.' }
+            $builderArgs += @('--config', [string]$bundleConfig)
+        }
+        & npx.cmd @builderArgs
         if ($LASTEXITCODE -ne 0) { throw 'electron-builder failed; nothing was uploaded.' }
-    } finally { Pop-Location }
+    } finally {
+        Pop-Location
+        if ($bundleConfig -and [IO.Path]::GetFileName($bundleConfig) -eq 'builder.json') {
+            $bundleDir = Split-Path -Parent $bundleConfig
+            if ([IO.Path]::GetFileName($bundleDir) -like 'claude-launcher-bundle-*') {
+                Remove-Item -LiteralPath $bundleDir -Recurse -Force
+            }
+        }
+    }
     $dist = Join-Path $root 'dist'
     $exeName = 'my-claude-launcher-' + $version + '-setup.exe'
     $exe = Join-Path $dist $exeName
@@ -130,10 +147,13 @@ try {
     }
     # Fetch the uploaded manifest before exposing the version to users.
     $manifestAsset = $assets | Where-Object { $_.name -eq 'latest.yml' } | Select-Object -First 1
-    $manifestUrl = [Uri]::new([Uri]'https://gitee.com', [string]$manifestAsset.browser_download_url)
+    $manifestUrl = [Uri]::new($releaseUrl + '/attach_files/' + $manifestAsset.id + '/download' + $query)
     $remoteYaml = $client.GetStringAsync($manifestUrl).GetAwaiter().GetResult()
     if ($remoteYaml -ne $yaml) { throw 'Uploaded latest.yml differs from the local file; release remains prerelease.' }
-    [void](Invoke-Gitee 'PATCH' $releaseUrl (New-Form @{ access_token = $token; prerelease = 'false' }))
+    [void](Invoke-Gitee 'PATCH' $releaseUrl (New-Form @{
+        access_token = $token; tag_name = $created.tag_name; name = $created.name
+        body = $notes; prerelease = 'false'
+    }))
     Write-Host ('Published v' + $version + ': https://gitee.com/' + $Repo + '/releases/tag/v' + $version)
 } catch {
     $message = $_.Exception.Message

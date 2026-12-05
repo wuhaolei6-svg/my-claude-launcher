@@ -1,6 +1,6 @@
 {
   "name": "my-claude-launcher",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Windows one-click Claude Code installer and launcher",
   "main": "main.js",
   "author": "My Claude Launcher",

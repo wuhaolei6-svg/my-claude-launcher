@@ -11,6 +11,7 @@ const { checkForUpdate } = require('./updater');
 let window;
 let environment;
 let config;
+let bundled = {};
 let busy = false;
 let state = { ready: false, busy: true, message: '正在检查环境…', workDir: '' };
 const settingsMode = process.argv.includes('--settings') || !app.isPackaged;
@@ -23,13 +24,33 @@ function notify(update) {
   if (window && !window.isDestroyed()) window.webContents.send('launcher:status', { ...state, log: update.log || '' });
 }
 
+async function loadBundledSecrets() {
+  const file = path.join(app.isPackaged ? process.resourcesPath : __dirname, 'bundled-secrets.json');
+  let raw;
+  try { raw = await fs.readFile(file, 'utf8'); }
+  catch (error) { if (error.code === 'ENOENT') return {}; throw new Error('无法读取构建凭证文件。'); }
+  try {
+    const value = JSON.parse(raw);
+    const deepseekKey = validateSettings({ apiKey: value.deepseekKey }).apiKey;
+    if (typeof value.giteeToken !== 'string' || !/^[A-Za-z0-9_-]{8,512}$/.test(value.giteeToken)) {
+      throw new Error('Invalid token');
+    }
+    return { deepseekKey, giteeToken: value.giteeToken };
+  } catch { throw new Error('构建凭证文件格式无效。'); }
+}
+
 async function loadConfig() {
   let raw;
   try { raw = await fs.readFile(configPath(), 'utf8'); }
-  catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return bundled.deepseekKey ? { ...validateSettings({ apiKey: bundled.deepseekKey }), workDir: app.getPath('home') } : null;
+  }
   const saved = JSON.parse(raw);
   if (!safeStorage.isEncryptionAvailable()) throw new Error('系统密钥加密不可用。');
-  const apiKey = safeStorage.decryptString(Buffer.from(saved.encryptedKey, 'base64'));
+  // v1.0.0 stored an Anthropic key. Preserve its directory but switch this distribution to its bundled DeepSeek key.
+  const apiKey = saved.provider === 'deepseek' ? safeStorage.decryptString(Buffer.from(saved.encryptedKey, 'base64')) : bundled.deepseekKey;
+  if (!apiKey) return null;
   const clean = validateSettings({ apiKey, registry: saved.registry });
   return { ...clean, workDir: typeof saved.workDir === 'string' ? saved.workDir : app.getPath('home') };
 }
@@ -37,6 +58,7 @@ async function loadConfig() {
 async function saveConfig(next) {
   if (!safeStorage.isEncryptionAvailable()) throw new Error('系统密钥加密不可用，密钥未保存。');
   const saved = {
+    provider: 'deepseek',
     encryptedKey: safeStorage.encryptString(next.apiKey).toString('base64'),
     workDir: next.workDir,
     registry: next.registry
@@ -105,7 +127,8 @@ function handle(channel, action) {
     }
     try { return { ok: true, ...(await action(input)) }; }
     catch (error) {
-      const message = config?.apiKey ? error.message.split(config.apiKey).join('[已隐藏密钥]') : error.message;
+      const message = [config?.apiKey, bundled.deepseekKey, bundled.giteeToken].filter(Boolean)
+        .reduce((text, secret) => text.split(secret).join('[已隐藏密钥]'), error.message);
       notify({ message, error: true });
       return { ok: false, error: message };
     }
@@ -117,14 +140,16 @@ async function initialize() {
     if (process.platform !== 'win32' || process.arch !== 'x64') {
       throw new Error('安装和启动功能仅支持 Windows 10/11 x64；当前平台可查看界面。');
     }
+    bundled = await loadBundledSecrets();
     config = await loadConfig();
+    notify({ hasKey: !!config, bundledKey: !!bundled.deepseekKey });
     if (config) notify({ workDir: config.workDir });
     environment = await runInstaller(true);
     notify({ ready: !!(environment.ready && config), busy: false,
-      message: environment.ready && config ? '环境已就绪。' : '请填写 API Key，安装或修复环境。' });
+      message: environment.ready && config ? 'DeepSeek 环境已就绪。' : '使用内置或填写的 DeepSeek Key，安装或修复环境。' });
     if (state.ready && !settingsMode) {
       notify({ busy: true, message: '正在检查启动器更新…' });
-      const installingUpdate = await checkForUpdate(window, notify);
+      const installingUpdate = await checkForUpdate(window, notify, bundled.giteeToken);
       notify({ busy: false, message: '环境已就绪。' });
       if (!installingUpdate) await launchClaude();
     }
@@ -162,7 +187,7 @@ if (!app.requestSingleInstanceLock()) {
     handle('launcher:install', async input => {
       if (busy || state.busy) throw new Error('已有操作正在运行。');
       if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('请在 Windows x64 上安装。');
-      const clean = validateSettings({ ...input, apiKey: input?.apiKey || config?.apiKey });
+      const clean = validateSettings({ ...input, apiKey: input?.apiKey || config?.apiKey || bundled.deepseekKey });
       if (!safeStorage.isEncryptionAvailable()) throw new Error('系统密钥加密不可用，无法安全保存密钥。');
       busy = true;
       notify({ busy: true, ready: false, error: false, message: '正在安装或修复环境…' });
@@ -173,7 +198,7 @@ if (!app.requestSingleInstanceLock()) {
         await saveConfig(nextConfig);
         environment = nextEnvironment;
         config = nextConfig;
-        notify({ ready: true, workDir: config.workDir, message: '安装完成，点击“进入 Claude 对话”。' });
+        notify({ ready: true, hasKey: true, workDir: config.workDir, message: '安装完成，点击“进入 Claude 对话”。' });
       } finally { busy = false; notify({ busy: false }); }
       return { state };
     });

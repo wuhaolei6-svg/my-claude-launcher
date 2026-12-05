@@ -13,7 +13,8 @@ function render(state) {
   ['install', 'choose', 'api-key', 'registry'].forEach(id => { $(id).disabled = disabled; });
   $('launch').disabled = disabled || !state.ready;
   $('install').textContent = state.ready ? '保存配置 / 修复环境' : '安装并保存配置';
-  $('api-key').placeholder = state.ready ? '已安全保存；留空保留现有密钥' : 'sk-ant-…';
+  $('api-key').placeholder = state.bundledKey ? '已内置 DeepSeek Key；留空使用现有或内置密钥' :
+    state.hasKey ? '已安全保存；留空保留现有密钥' : 'DeepSeek API Key';
   if (state.log) {
     $('log').textContent = ($('log').textContent + state.log).slice(-20000);
     $('log').scrollTop = $('log').scrollHeight;

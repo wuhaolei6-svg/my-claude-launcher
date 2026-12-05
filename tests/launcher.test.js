@@ -37,12 +37,21 @@ test('progress output or an incomplete flag never counts as a working installati
   assert.equal(parseEnvironment('{"ready":false}').ready, false);
 });
 
-test('child credentials cannot be shadowed by stale auth/proxy and PATH keys', () => {
-  const parent = { PATH: 'C:\\Windows', Path: 'C:\\other', ANTHROPIC_AUTH_TOKEN: 'old', ANTHROPIC_BASE_URL: 'https://old', HOME: 'home' };
+test('DeepSeek routing overrides stale credentials, models and cloud switches without passing the publisher token', () => {
+  const parent = { PATH: 'C:\\Windows', Path: 'C:\\other', ANTHROPIC_AUTH_TOKEN: 'old',
+    ANTHROPIC_API_KEY: 'old-key', ANTHROPIC_BASE_URL: 'https://old', ANTHROPIC_MODEL: 'claude-old',
+    CLAUDE_CODE_USE_BEDROCK: '1', GITEE_TOKEN: 'publisher-token', HOME: 'home' };
   const env = launchEnvironment(parent, environment, key);
-  assert.equal(env.ANTHROPIC_API_KEY, key);
-  assert.equal(env.ANTHROPIC_AUTH_TOKEN, undefined);
-  assert.equal(env.ANTHROPIC_BASE_URL, undefined);
+  assert.equal(env.ANTHROPIC_API_KEY, undefined);
+  assert.equal(env.ANTHROPIC_AUTH_TOKEN, key);
+  assert.equal(env.ANTHROPIC_BASE_URL, 'https://api.deepseek.com/anthropic');
+  assert.equal(env.ANTHROPIC_MODEL, 'deepseek-flash[1m]');
+  assert.equal(env.ANTHROPIC_DEFAULT_OPUS_MODEL, 'deepseek-flash[1m]');
+  assert.equal(env.ANTHROPIC_DEFAULT_SONNET_MODEL, 'deepseek-flash[1m]');
+  assert.equal(env.ANTHROPIC_DEFAULT_HAIKU_MODEL, 'deepseek-flash');
+  assert.equal(env.CLAUDE_CODE_SUBAGENT_MODEL, 'deepseek-flash');
+  assert.equal(env.CLAUDE_CODE_USE_BEDROCK, undefined);
+  assert.equal(env.GITEE_TOKEN, undefined);
   assert.equal(Object.keys(env).filter(k => k.toLowerCase() === 'path').length, 1);
   assert.equal(env.Path, 'C:\\Private Node;C:\\Claude;C:\\Windows');
   assert.equal(parent.ANTHROPIC_AUTH_TOKEN, 'old');
@@ -133,4 +142,35 @@ test('successful install returns busy=false and enables launch, and IPC rejects 
   assert.equal(result.state.ready, true);
   assert.equal(result.state.busy, false);
   await assert.rejects(() => handlers.get('launcher:install')({ ...event, senderFrame: {} }, { apiKey: key }));
+  const visible = await handlers.get('launcher:state')(event);
+  assert.equal(JSON.stringify(visible).includes(key), false);
+});
+
+test('bundled DeepSeek credentials migrate legacy settings without discarding the directory or saving the Gitee token', async () => {
+  const deepseekKey = 'test-deepseek-key-for-migration';
+  const giteeToken = 'test-gitee-token-for-migration';
+  let saved;
+  const mockFS = {
+    readFile: async file => file.endsWith('bundled-secrets.json') ? JSON.stringify({ deepseekKey, giteeToken }) :
+      JSON.stringify({ encryptedKey: Buffer.from('legacy-anthropic-key').toString('base64'), workDir: 'C:\\Projects', registry: 'https://registry.npmjs.org' }),
+    mkdir: async () => {}, writeFile: async (_file, data) => { saved = JSON.parse(data); }, rename: async () => {}
+  };
+  const app = { isPackaged: false, requestSingleInstanceLock: () => false, quit() {}, getPath: () => '/tmp/test-userdata' };
+  const modules = {
+    electron: { app, safeStorage: { isEncryptionAvailable: () => true,
+      encryptString: value => Buffer.from(value), decryptString: () => { throw new Error('Legacy key must not be used'); } } },
+    'node:fs/promises': mockFS, './core': require('../core'), './updater': {}
+  };
+  const context = { require: id => id in modules ? modules[id] : require(id), module: { exports: {} },
+    __dirname: root, process, Buffer, URL, setTimeout, clearTimeout };
+  const source = fs.readFileSync(path.join(root, 'main.js'), 'utf8') +
+    '\nmodule.exports = { prepare: async () => { bundled = await loadBundledSecrets(); return loadConfig(); }, saveConfig };';
+  vm.runInNewContext(source, context);
+  const migrated = await context.module.exports.prepare();
+  assert.equal(migrated.apiKey, deepseekKey);
+  assert.equal(migrated.workDir, 'C:\\Projects');
+  await context.module.exports.saveConfig(migrated);
+  assert.equal(saved.provider, 'deepseek');
+  assert.equal(Buffer.from(saved.encryptedKey, 'base64').toString(), deepseekKey);
+  assert.equal(JSON.stringify(saved).includes(giteeToken), false);
 });

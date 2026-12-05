@@ -33,12 +33,21 @@ function launchEnvironment(parent, state, apiKey) {
   const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') || 'Path';
   const oldPath = env[pathKey] || '';
   for (const key of Object.keys(env)) {
-    if (key.toLowerCase() === 'path' || /^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|ANTHROPIC_BASE_URL)$/i.test(key)) {
+    if (key.toLowerCase() === 'path' || /^ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL|MODEL|DEFAULT_.*_MODEL)$/i.test(key) ||
+        /^CLAUDE_CODE_(SUBAGENT_MODEL|USE_BEDROCK|USE_VERTEX|USE_FOUNDRY)$/i.test(key) || /^(GITEE_TOKEN|DEEPSEEK_API_KEY)$/i.test(key)) {
       delete env[key];
     }
   }
   env.Path = [state.nodeDir, path.win32.dirname(state.claudePath), oldPath].filter(Boolean).join(';');
-  env.ANTHROPIC_API_KEY = apiKey;
+  // DeepSeek's Claude Code integration uses bearer auth and explicit model aliases.
+  // Replace inherited routing/model settings so subprocesses cannot fall back to Anthropic or a cloud provider.
+  env.ANTHROPIC_AUTH_TOKEN = apiKey;
+  env.ANTHROPIC_BASE_URL = 'https://api.deepseek.com/anthropic';
+  env.ANTHROPIC_MODEL = 'deepseek-flash[1m]';
+  env.ANTHROPIC_DEFAULT_OPUS_MODEL = 'deepseek-flash[1m]';
+  env.ANTHROPIC_DEFAULT_SONNET_MODEL = 'deepseek-flash[1m]';
+  env.ANTHROPIC_DEFAULT_HAIKU_MODEL = 'deepseek-flash';
+  env.CLAUDE_CODE_SUBAGENT_MODEL = 'deepseek-flash';
   env.MY_CLAUDE_COMMAND = state.claudePath;
   return env;
 }

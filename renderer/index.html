@@ -10,12 +10,12 @@
 </head>
 <body>
   <main>
-    <header><span class="eyebrow">MY CLAUDE LAUNCHER</span><h1>打开，开始创造。</h1><p>自动准备环境，然后在你的工作目录进入 Claude Code。</p></header>
+    <header><span class="eyebrow">MY CLAUDE LAUNCHER</span><h1>打开，开始创造。</h1><p>自动准备环境，在你的工作目录使用 DeepSeek 运行 Claude Code。</p></header>
     <section class="status" aria-label="安装状态"><span class="status-dot" aria-hidden="true"></span><p id="status" role="status" aria-live="polite">正在检查环境…</p></section>
     <form id="installer">
-      <label for="api-key">Anthropic API Key</label>
-      <input id="api-key" name="apiKey" type="password" autocomplete="off" spellcheck="false" maxlength="512" placeholder="sk-ant-…">
-      <p class="hint">密钥使用 Windows 系统加密，仅在启动的 Claude 进程中注入；不会写入 exe。</p>
+      <label for="api-key">DeepSeek API Key（可留空使用内置密钥）</label>
+      <input id="api-key" name="apiKey" type="password" autocomplete="off" spellcheck="false" maxlength="512" placeholder="DeepSeek API Key">
+      <p class="hint">本分发版本包含发布者内置凭证，可被提取；仅分发给可信用户。自行填写的密钥由 Windows 加密保存。</p>
       <label for="registry">npm 下载源</label>
       <select id="registry"><option value="https://registry.npmjs.org">npm 官方源（推荐）</option><option value="https://registry.npmmirror.com">npmmirror 镜像</option></select>
       <label for="directory">工作目录</label>
@@ -23,7 +23,7 @@
       <div class="actions"><button type="submit" id="install">安装并保存配置</button><button type="button" id="launch" disabled>进入 Claude 对话</button></div>
     </form>
     <details><summary>安装日志</summary><pre id="log" aria-label="安装日志"></pre></details>
-    <footer>Windows 10/11 · x64 · 无需管理员权限</footer>
+    <footer>v1.0.1 · Windows 10/11 · x64 · 无需管理员权限</footer>
   </main>
 </body>
 </html>
