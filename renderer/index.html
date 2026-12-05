@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Claude Code 一键启动器</title>
+  <link rel="stylesheet" href="installer.css">
+  <script src="installer.js" defer></script>
+</head>
+<body>
+  <main>
+    <header><span class="eyebrow">MY CLAUDE LAUNCHER</span><h1>打开，开始创造。</h1><p>自动准备环境，然后在你的工作目录进入 Claude Code。</p></header>
+    <section class="status" aria-label="安装状态"><span class="status-dot" aria-hidden="true"></span><p id="status" role="status" aria-live="polite">正在检查环境…</p></section>
+    <form id="installer">
+      <label for="api-key">Anthropic API Key</label>
+      <input id="api-key" name="apiKey" type="password" autocomplete="off" spellcheck="false" maxlength="512" placeholder="sk-ant-…">
+      <p class="hint">密钥使用 Windows 系统加密，仅在启动的 Claude 进程中注入；不会写入 exe。</p>
+      <label for="registry">npm 下载源</label>
+      <select id="registry"><option value="https://registry.npmjs.org">npm 官方源（推荐）</option><option value="https://registry.npmmirror.com">npmmirror 镜像</option></select>
+      <label for="directory">工作目录</label>
+      <div class="directory"><input id="directory" readonly aria-label="已选择的工作目录" placeholder="默认使用用户主目录"><button type="button" id="choose">选择目录</button></div>
+      <div class="actions"><button type="submit" id="install">安装并保存配置</button><button type="button" id="launch" disabled>进入 Claude 对话</button></div>
+    </form>
+    <details><summary>安装日志</summary><pre id="log" aria-label="安装日志"></pre></details>
+    <footer>Windows 10/11 · x64 · 无需管理员权限</footer>
+  </main>
+</body>
+</html>

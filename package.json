@@ -1,0 +1,22 @@
+{
+  "name": "my-claude-launcher",
+  "version": "1.0.0",
+  "description": "Windows one-click Claude Code installer and launcher",
+  "main": "main.js",
+  "author": "My Claude Launcher",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron . --settings",
+    "test": "node --test tests/*.test.js",
+    "dist:win": "electron-builder --win --x64 --publish never",
+    "release": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1"
+  },
+  "dependencies": {
+    "electron-updater": "^6.6.2"
+  },
+  "devDependencies": {
+    "electron": "^40.0.0",
+    "electron-builder": "^26.0.12"
+  }
+}
