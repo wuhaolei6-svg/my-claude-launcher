@@ -174,3 +174,78 @@ test('bundled DeepSeek credentials migrate legacy settings without discarding th
   assert.equal(Buffer.from(saved.encryptedKey, 'base64').toString(), deepseekKey);
   assert.equal(JSON.stringify(saved).includes(giteeToken), false);
 });
+
+test('normal first launch installs and starts automatically with bundled keys; failed installs never launch and remain repairable', async () => {
+  for (const failAtStart of [false, true]) {
+    const handlers = new Map();
+    const calls = [];
+    const updateTokens = [];
+    const deepseekKey = 'test-deepseek-auto-start-key';
+    const giteeToken = 'test-gitee-auto-start-token';
+    let browser;
+    let quit = false;
+    let failNextInstall = failAtStart;
+    class Window extends EventEmitter {
+      constructor() {
+        super(); browser = this;
+        this.webContents = new EventEmitter(); this.webContents.mainFrame = {};
+        this.webContents.send = () => {}; this.webContents.setWindowOpenHandler = () => {};
+      }
+      isDestroyed() { return false; }
+      loadURL() { queueMicrotask(() => this.webContents.emit('did-finish-load')); }
+    }
+    const app = new EventEmitter();
+    app.isPackaged = true; app.requestSingleInstanceLock = () => true;
+    app.getPath = name => `/tmp/auto-start-${name}`;
+    app.whenReady = () => Promise.resolve(); app.quit = () => { quit = true; };
+    const mockFS = {
+      readFile: async file => {
+        if (file.endsWith('bundled-secrets.json')) return JSON.stringify({ deepseekKey, giteeToken });
+        throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      },
+      mkdir: async () => {}, writeFile: async () => {}, rename: async () => {}, stat: async () => ({ isDirectory: () => true })
+    };
+    load('main.js', {
+      electron: { app, BrowserWindow: Window, ipcMain: { handle: (name, action) => handlers.set(name, action) },
+        dialog: {}, safeStorage: { isEncryptionAvailable: () => true, encryptString: value => Buffer.from(value) } },
+      'node:fs/promises': mockFS,
+      'node:child_process': { spawn: (_command, args, options) => {
+        calls.push({ args, options });
+        const child = new EventEmitter(); child.unref = () => {};
+        child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
+        child.stdout.setEncoding = child.stderr.setEncoding = () => {};
+        queueMicrotask(() => {
+          if (args.includes('-NoExit')) return child.emit('spawn');
+          const check = args.includes('-CheckOnly');
+          if (!check && failNextInstall) {
+            failNextInstall = false; child.stderr.emit('data', 'network unavailable'); return child.emit('close', 1);
+          }
+          child.stdout.emit('data', JSON.stringify(check ? { ready: false } : environment) + '\n');
+          child.emit('close', 0);
+        });
+        return child;
+      } },
+      './core': require('../core'), './updater': { checkForUpdate: async (_window, _notify, token) => { updateTokens.push(token); return false; } }
+    }, { process: { ...process, env: {}, platform: 'win32', arch: 'x64', resourcesPath: '/tmp/resources', argv: ['Launcher.exe'] } });
+    await new Promise(resolve => setImmediate(resolve));
+    const event = { sender: browser.webContents, senderFrame: browser.webContents.mainFrame };
+    if (failAtStart) {
+      assert.equal(quit, false);
+      const initial = (await handlers.get('launcher:state')(event)).state;
+      assert.equal(initial.busy, false);
+      assert.equal(initial.ready, false);
+      assert.equal(calls.some(call => call.args.includes('-NoExit')), false);
+      assert.equal((await handlers.get('launcher:install')(event, { apiKey: '' })).ok, true);
+      assert.equal((await handlers.get('launcher:launch')(event)).ok, true);
+    } else {
+      assert.equal(updateTokens[0], giteeToken);
+    }
+    assert.equal(quit, true);
+    const terminal = calls.find(call => call.args.includes('-NoExit'));
+    assert.equal(terminal.options.env.ANTHROPIC_AUTH_TOKEN, deepseekKey);
+    assert.equal(terminal.options.env.ANTHROPIC_MODEL, 'deepseek-flash[1m]');
+    assert.equal(terminal.options.env.GITEE_TOKEN, undefined);
+    assert.equal(terminal.args.join(' ').includes(deepseekKey), false);
+    assert.equal(JSON.stringify((await handlers.get('launcher:state')(event)).state).includes(giteeToken), false);
+  }
+});

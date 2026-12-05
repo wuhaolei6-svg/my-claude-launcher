@@ -35,9 +35,9 @@ $env:GITEE_TOKEN = '你的 Gitee 凭证'
 
 ## 用户使用
 
-1. 首次打开，含内置凭证的版本可直接留空；也可填写自己的 DeepSeek Key。选择 npm 下载源和工作目录。
-2. 点击“安装并保存配置”。复用可用的 Node.js 22+；否则下载官方 Windows ZIP，校验 SHA256 后安装到启动器私有环境。Claude Code 安装在私有 npm prefix 中，不改系统 PATH 或全局用户环境变量，不需要管理员权限。
-3. 点击“进入 Claude 对话”。日常双击图标检查真实环境及启动器更新，再启动终端；发现更新会分别询问是否下载、是否安装。启动器不绕过 Claude 的首次安全确认。
+1. 内置凭证的版本普通双击后自动安装缺失环境并启动对话，不需要填写 Key 或点击安装；首次下载仍需联网。
+2. 如需覆盖 Key、选择下载源或工作目录，使用 `--settings` 打开设置页，再点击“安装并保存配置”。复用可用的 Node.js 22+；否则下载官方 Windows ZIP，校验 SHA256 后安装到私有环境。Claude Code 安装在私有 npm prefix 中，不改系统 PATH 或全局用户环境变量，不需要管理员权限。
+3. 日常双击图标检查真实环境和更新，再启动终端；发现更新会分别询问是否下载、是否安装。启动器不绕过 Claude Code 自身的首次安全确认。
 
 环境位于 `%APPDATA%/my-claude-launcher/env/`。卸载程序不主动删除该目录或密钥设置；彻底清除前请先确认目录。修复或改配置时，在实际 exe 路径后加 `--settings`，例如：
 
@@ -47,7 +47,7 @@ $env:GITEE_TOKEN = '你的 Gitee 凭证'
 
 ## 私有 Gitee 更新与发布
 
-`launcher-config.json` 指定 `whl555/my-claude-launcher`。内置 Gitee 凭证的版本通过鉴权 API 查询 Release 和附件，并按附件 ID 下载 `latest.yml` 与 exe；**私有仓库的网页附件地址加 access_token 仍会被拒绝，因此不使用那条下载链路**。更新器保留 SHA512 校验，禁用降级和差量下载，不在日志或 UI 输出完整凭证。
+`launcher-config.json` 指定 `whl555/my-claude-launcher`，当前按发布者要求保持公开；未来改为私有时仍可通过内置凭证更新。内置 Gitee 凭证的版本通过鉴权 API 查询 Release 和附件，并按附件 ID 下载 `latest.yml` 与 exe；**私有仓库的网页附件地址加 access_token 仍会被拒绝，因此不使用那条下载链路**。更新器保留 SHA512 校验，禁用降级和差量下载，不在日志或 UI 输出完整凭证。
 
 私有仓库的网页下载仍需 Gitee 登录。`1.0.0` 没有内置更新凭证，仓库恢复私有后需要先手动安装 `1.0.1`；后续具备鉴权的版本才能检查私有更新。
 
@@ -63,8 +63,8 @@ $env:GITEE_TOKEN = '你的 Gitee 凭证'
 
 ## 验证
 
-`npm test` 使用 Node 内置测试工具：凭证和源校验、DeepSeek 环境覆盖、旧配置迁移、IPC 边界、私有附件 ID 解析、SHA512 清单、更新拒绝/超时和凭证脱敏，以及构建凭证与源码隔离。当前 15 项通过。
+`npm test` 使用 Node 内置测试工具：凭证和源校验、DeepSeek 环境覆盖、旧配置迁移、IPC 边界、私有附件 ID 解析、SHA512 清单、更新拒绝/超时和凭证脱敏，以及构建凭证与源码隔离。当前 16 项通过，包括普通首次启动自动安装、带内置凭证直接启动，以及安装失败时不启动并保持可修复。
 
-已实查 DeepSeek 模型列表鉴权成功，包含 `deepseek-flash`；私有 Gitee 附件 API下载成功，网页附件加 token 返回 403。`1.0.1` 已交叉构建，已验证包内凭证资源、源码归档不含凭证、DeepSeek 路由和清单哈希；还通过打包后的更新器查询了真实私有 Release 并解析了鉴权安装包下载地址。实际发布状态以 Release 为准。Windows 实机安装、DPAPI、交互式 Claude 对话和完整更新安装流程仍需验收；本机没有 Windows / PowerShell 运行环境。
+已实查 DeepSeek 模型列表鉴权成功，包含 `deepseek-flash`，且用 Anthropic 格式完成了一次简短对话并得到 `OK`；私有 Gitee 附件 API下载成功，网页附件加 token 返回 403。`1.0.1` 已交叉构建，已验证包内凭证资源、源码归档不含凭证、DeepSeek 路由和清单哈希；还通过打包后的更新器查询了真实私有 Release 并解析了鉴权安装包下载地址。实际发布状态以 Release 为准。Windows 实机安装、DPAPI、交互式 Claude 对话和完整更新安装流程仍需验收；本机没有 Windows / PowerShell 运行环境。
 
 参考：[DeepSeek Claude Code 配置](https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code/)、[Gitee 官方 API](https://gitee.com/api/v5/swagger_doc.json)。

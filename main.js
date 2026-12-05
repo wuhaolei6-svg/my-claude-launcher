@@ -145,6 +145,15 @@ async function initialize() {
     notify({ hasKey: !!config, bundledKey: !!bundled.deepseekKey });
     if (config) notify({ workDir: config.workDir });
     environment = await runInstaller(true);
+    if (!environment.ready && config && bundled.deepseekKey && !settingsMode) {
+      busy = true;
+      notify({ busy: true, message: '首次启动：正在自动安装 Node.js 和 Claude Code…' });
+      try {
+        environment = await runInstaller(false, config.registry);
+        if (!environment.ready) throw new Error('自动安装后的环境验证未通过。');
+        await saveConfig(config);
+      } finally { busy = false; }
+    }
     notify({ ready: !!(environment.ready && config), busy: false,
       message: environment.ready && config ? 'DeepSeek 环境已就绪。' : '使用内置或填写的 DeepSeek Key，安装或修复环境。' });
     if (state.ready && !settingsMode) {
