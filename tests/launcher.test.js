@@ -11,7 +11,7 @@ const root = path.join(__dirname, '..');
 
 function load(file, modules, extra = {}) {
   const context = { require: id => id in modules ? modules[id] : require(id), module: { exports: {} },
-    __dirname: root, process, Buffer, URL, AbortSignal, setTimeout, clearTimeout, ...extra };
+    __dirname: root, process, Buffer, URL, AbortSignal, setTimeout, clearTimeout, setImmediate, ...extra };
   vm.runInNewContext(fs.readFileSync(path.join(root, file), 'utf8'), context, { filename: file });
   return context.module.exports;
 }
@@ -146,19 +146,21 @@ test('successful install returns busy=false and enables launch, and IPC rejects 
   assert.equal(JSON.stringify(visible).includes(key), false);
 });
 
-test('bundled DeepSeek credentials migrate legacy settings without discarding the directory or saving the Gitee token', async () => {
-  const deepseekKey = 'test-deepseek-key-for-migration';
+test('legacy shared keys are not reused; runtime user keys persist while the working directory and updater token stay separate', async () => {
+  const userKey = 'test-runtime-key-for-migration';
   const giteeToken = 'test-gitee-token-for-migration';
   let saved;
+  let decryptions = 0;
+  const legacy = { provider: 'deepseek', encryptedKey: Buffer.from('legacy-shared-key').toString('base64'),
+    workDir: 'C:\\Projects', registry: 'https://registry.npmjs.org' };
   const mockFS = {
-    readFile: async file => file.endsWith('bundled-secrets.json') ? JSON.stringify({ deepseekKey, giteeToken }) :
-      JSON.stringify({ encryptedKey: Buffer.from('legacy-anthropic-key').toString('base64'), workDir: 'C:\\Projects', registry: 'https://registry.npmjs.org' }),
+    readFile: async file => file.endsWith('bundled-secrets.json') ? JSON.stringify({ giteeToken }) : JSON.stringify(saved || legacy),
     mkdir: async () => {}, writeFile: async (_file, data) => { saved = JSON.parse(data); }, rename: async () => {}
   };
   const app = { isPackaged: false, requestSingleInstanceLock: () => false, quit() {}, getPath: () => '/tmp/test-userdata' };
   const modules = {
     electron: { app, safeStorage: { isEncryptionAvailable: () => true,
-      encryptString: value => Buffer.from(value), decryptString: () => { throw new Error('Legacy key must not be used'); } } },
+      encryptString: value => Buffer.from(value), decryptString: value => { decryptions++; return value.toString(); } } },
     'node:fs/promises': mockFS, './core': require('../core'), './updater': {}
   };
   const context = { require: id => id in modules ? modules[id] : require(id), module: { exports: {} },
@@ -167,23 +169,28 @@ test('bundled DeepSeek credentials migrate legacy settings without discarding th
     '\nmodule.exports = { prepare: async () => { bundled = await loadBundledSecrets(); return loadConfig(); }, saveConfig };';
   vm.runInNewContext(source, context);
   const migrated = await context.module.exports.prepare();
-  assert.equal(migrated.apiKey, deepseekKey);
+  assert.equal(migrated.apiKey, '');
+  assert.equal(decryptions, 0);
   assert.equal(migrated.workDir, 'C:\\Projects');
-  await context.module.exports.saveConfig(migrated);
-  assert.equal(saved.provider, 'deepseek');
-  assert.equal(Buffer.from(saved.encryptedKey, 'base64').toString(), deepseekKey);
+  await context.module.exports.saveConfig({ ...migrated, apiKey: userKey });
+  assert.equal(saved.keySource, 'user');
+  assert.equal(Buffer.from(saved.encryptedKey, 'base64').toString(), userKey);
+  assert.equal((await context.module.exports.prepare()).apiKey, userKey);
   assert.equal(JSON.stringify(saved).includes(giteeToken), false);
 });
 
-test('normal first launch installs and starts automatically with bundled keys; failed installs never launch and remain repairable', async () => {
+test('first launch waits for a user key; cancellation and encryption failures are safe, then bootstrap and repair use only the runtime key', async () => {
   for (const failAtStart of [false, true]) {
     const handlers = new Map();
     const calls = [];
     const updateTokens = [];
-    const deepseekKey = 'test-deepseek-auto-start-key';
+    const userKey = 'test-runtime-user-key';
     const giteeToken = 'test-gitee-auto-start-token';
     let browser;
     let quit = false;
+    let savedConfig;
+    let encryptionAvailable = true;
+    const openedPages = [];
     let failNextInstall = failAtStart;
     class Window extends EventEmitter {
       constructor() {
@@ -200,14 +207,18 @@ test('normal first launch installs and starts automatically with bundled keys; f
     app.whenReady = () => Promise.resolve(); app.quit = () => { quit = true; };
     const mockFS = {
       readFile: async file => {
-        if (file.endsWith('bundled-secrets.json')) return JSON.stringify({ deepseekKey, giteeToken });
+        if (file.endsWith('bundled-secrets.json')) return JSON.stringify({ giteeToken });
+        if (savedConfig) return JSON.stringify(savedConfig);
         throw Object.assign(new Error('missing'), { code: 'ENOENT' });
       },
-      mkdir: async () => {}, writeFile: async () => {}, rename: async () => {}, stat: async () => ({ isDirectory: () => true })
+      mkdir: async () => {}, writeFile: async (_file, data) => { savedConfig = JSON.parse(data); },
+      rename: async () => {}, stat: async () => ({ isDirectory: () => true })
     };
     load('main.js', {
       electron: { app, BrowserWindow: Window, ipcMain: { handle: (name, action) => handlers.set(name, action) },
-        dialog: {}, safeStorage: { isEncryptionAvailable: () => true, encryptString: value => Buffer.from(value) } },
+        dialog: {}, shell: { openExternal: async url => { openedPages.push(url); } },
+        safeStorage: { isEncryptionAvailable: () => encryptionAvailable, encryptString: value => Buffer.from(value),
+          decryptString: value => value.toString() } },
       'node:fs/promises': mockFS,
       'node:child_process': { spawn: (_command, args, options) => {
         calls.push({ args, options });
@@ -229,6 +240,22 @@ test('normal first launch installs and starts automatically with bundled keys; f
     }, { process: { ...process, env: {}, platform: 'win32', arch: 'x64', resourcesPath: '/tmp/resources', argv: ['Launcher.exe'] } });
     await new Promise(resolve => setImmediate(resolve));
     const event = { sender: browser.webContents, senderFrame: browser.webContents.mainFrame };
+    assert.equal(calls.length, 0);
+    assert.equal((await handlers.get('launcher:state')(event)).state.needsKey, true);
+    await handlers.get('launcher:key-page')(event, { url: 'https://evil.example' });
+    assert.deepEqual(openedPages, ['https://platform.deepseek.com/api_keys']);
+    assert.equal((await handlers.get('launcher:key-save')(event, { apiKey: 'short' })).ok, false);
+    encryptionAvailable = false;
+    assert.equal((await handlers.get('launcher:key-save')(event, { apiKey: userKey })).ok, false);
+    assert.equal(savedConfig, undefined);
+    assert.equal((await handlers.get('launcher:state')(event)).state.busy, false);
+    encryptionAvailable = true;
+    assert.equal((await handlers.get('launcher:key-cancel')(event)).state.needsKey, false);
+    assert.equal(calls.length, 0);
+    assert.equal((await handlers.get('launcher:key-open')(event)).state.needsKey, true);
+    assert.equal((await handlers.get('launcher:key-save')(event, { apiKey: userKey })).ok, true);
+    assert.equal(savedConfig.keySource, 'user');
+    await new Promise(resolve => setImmediate(resolve));
     if (failAtStart) {
       assert.equal(quit, false);
       const initial = (await handlers.get('launcher:state')(event)).state;
@@ -242,10 +269,10 @@ test('normal first launch installs and starts automatically with bundled keys; f
     }
     assert.equal(quit, true);
     const terminal = calls.find(call => call.args.includes('-NoExit'));
-    assert.equal(terminal.options.env.ANTHROPIC_AUTH_TOKEN, deepseekKey);
+    assert.equal(terminal.options.env.ANTHROPIC_AUTH_TOKEN, userKey);
     assert.equal(terminal.options.env.ANTHROPIC_MODEL, 'deepseek-flash[1m]');
     assert.equal(terminal.options.env.GITEE_TOKEN, undefined);
-    assert.equal(terminal.args.join(' ').includes(deepseekKey), false);
+    assert.equal(terminal.args.join(' ').includes(userKey), false);
     assert.equal(JSON.stringify((await handlers.get('launcher:state')(event)).state).includes(giteeToken), false);
   }
 });

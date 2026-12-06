@@ -13,9 +13,9 @@
     <header><span class="eyebrow">MY CLAUDE LAUNCHER</span><h1>打开，开始创造。</h1><p>自动准备环境，在你的工作目录使用 DeepSeek 运行 Claude Code。</p></header>
     <section class="status" aria-label="安装状态"><span class="status-dot" aria-hidden="true"></span><p id="status" role="status" aria-live="polite">正在检查环境…</p></section>
     <form id="installer">
-      <label for="api-key">DeepSeek API Key（可留空使用内置密钥）</label>
-      <input id="api-key" name="apiKey" type="password" autocomplete="off" spellcheck="false" maxlength="512" placeholder="DeepSeek API Key">
-      <p class="hint">本分发版本包含发布者内置凭证，可被提取；仅分发给可信用户。自行填写的密钥由 Windows 加密保存。</p>
+      <p id="key-label" class="field-label">DeepSeek API Key</p>
+      <div class="key-status" aria-labelledby="key-label"><p id="key-status" role="status">尚未设置密钥</p><button type="button" id="request-key">设置密钥</button></div>
+      <p class="hint">请使用自己的 DeepSeek API Key，密钥仅在本机加密保存。</p>
       <label for="registry">npm 下载源</label>
       <select id="registry"><option value="https://registry.npmjs.org">npm 官方源（推荐）</option><option value="https://registry.npmmirror.com">npmmirror 镜像</option></select>
       <label for="directory">工作目录</label>
@@ -23,7 +23,23 @@
       <div class="actions"><button type="submit" id="install">安装并保存配置</button><button type="button" id="launch" disabled>进入 Claude 对话</button></div>
     </form>
     <details><summary>安装日志</summary><pre id="log" aria-label="安装日志"></pre></details>
-    <footer>v1.0.1 · Windows 10/11 · x64 · 无需管理员权限</footer>
+    <footer>v1.0.2 · Windows 10/11 · x64 · 无需管理员权限</footer>
   </main>
+  <dialog id="key-dialog" aria-labelledby="key-title" aria-describedby="key-instructions key-storage">
+    <form id="key-form">
+      <h2 id="key-title">设置 DeepSeek API Key</h2>
+      <ol id="key-instructions">
+        <li>打开 DeepSeek 开发者平台。</li>
+        <li>登录或注册账号，然后创建 API Key。</li>
+        <li>复制密钥，粘贴到下方。请确认账号有可用的 API 余额。</li>
+      </ol>
+      <button type="button" id="open-key-page">打开开发者平台</button>
+      <label for="api-key">DeepSeek API Key</label>
+      <input id="api-key" name="apiKey" type="password" autocomplete="off" spellcheck="false" maxlength="512" required autofocus aria-describedby="key-storage key-error" placeholder="粘贴你的 API Key">
+      <p id="key-storage" class="hint">密钥由本机加密保存，不会显示在日志中。取消不会保存。</p>
+      <p id="key-error" role="alert" aria-live="assertive" hidden></p>
+      <div class="actions"><button type="submit" id="save-key">保存并继续</button><button type="button" id="cancel-key">取消</button></div>
+    </form>
+  </dialog>
 </body>
 </html>

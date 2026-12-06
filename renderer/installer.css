@@ -9,7 +9,7 @@ header p, .hint, footer { color: #716c63; font-size: 13px; line-height: 1.6; }
 .status p { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
 .status-dot { flex: 0 0 8px; height: 8px; border-radius: 50%; background: #9b755a; }
 .status.error { border-color: #ad3939; color: #8c2929; }
-label { display: block; margin: 15px 0 7px; font-size: 13px; font-weight: 600; }
+label, .field-label { display: block; margin: 15px 0 7px; font-size: 13px; font-weight: 600; }
 input, select, button { font: inherit; border: 1px solid #d6d1c7; border-radius: 7px; min-height: 40px; }
 input, select { width: 100%; padding: 8px 11px; background: #fff; }
 input:focus-visible, select:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px solid #976340; outline-offset: 2px; }
@@ -24,3 +24,12 @@ details { font-size: 12px; color: #716c63; }
 summary { cursor: pointer; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #ede9e0; padding: 12px; max-height: 150px; overflow-y: auto; }
 footer { margin-top: 18px; font-size: 11px; }
+.key-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.key-status p { margin: 0; font-size: 13px; }
+dialog { width: min(520px, calc(100% - 40px)); max-height: calc(100% - 40px); padding: 24px; border: 1px solid #dedad2; border-radius: 10px; background: #f5f3ee; color: #292722; overflow-y: auto; }
+dialog::backdrop { background: rgb(41 39 34 / 45%); }
+dialog h2 { margin: 0 0 14px; font-size: 20px; }
+dialog ol { padding-left: 22px; font-size: 13px; line-height: 1.8; }
+dialog .actions { flex-wrap: wrap; margin-bottom: 0; }
+#save-key { background: #9a5636; color: #fff; border-color: #9a5636; }
+#key-error { color: #8c2929; font-size: 13px; overflow-wrap: anywhere; }
