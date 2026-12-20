@@ -41,12 +41,40 @@ jobs:
             Where-Object { $_.DisplayName -like '*Claude Launcher*' } | Select-Object -First 1
           if (-not $key) { throw 'uninstall registry key not found' }
           Write-Host "DisplayName=$($key.DisplayName) Version=$($key.DisplayVersion)"
-          $dir = $key.InstallLocation
-          if (-not $dir) { $dir = Split-Path ($key.UninstallString.Trim('"')) -Parent }
-          if (-not $dir -or -not (Test-Path $dir)) { throw "install dir missing: $dir" }
-          $appExe = Join-Path $dir 'My Claude Launcher.exe'
-          if (-not (Test-Path $appExe)) { throw "app exe missing: $appExe" }
-          Write-Host "OK installed: $dir"
+          $un = ($key.UninstallString -replace '"','').Trim()
+          $dir = Split-Path $un -Parent
+          if (-not (Test-Path $dir)) { throw "install dir missing: $dir" }
+          $appExe = Get-ChildItem $dir -Filter '*.exe' | Where-Object { $_.Name -notlike 'Uninstall*' } | Select-Object -First 1
+          if (-not $appExe) { throw "app exe missing in $dir" }
+          Write-Host "OK installed: $($appExe.FullName)"
+
+      - name: Launch and capture UI
+        shell: pwsh
+        run: |
+          $key = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue |
+            ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } |
+            Where-Object { $_.DisplayName -like '*Claude Launcher*' } | Select-Object -First 1
+          $dir = Split-Path (($key.UninstallString -replace '"','').Trim()) -Parent
+          $appExe = Get-ChildItem $dir -Filter '*.exe' | Where-Object { $_.Name -notlike 'Uninstall*' } | Select-Object -First 1
+          Start-Process -FilePath $appExe.FullName -ArgumentList '--disable-gpu'
+          Start-Sleep -Seconds 8
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
+          $out = Join-Path $env:GITHUB_WORKSPACE 'app-after-install.png'
+          $bmp.Save($out, [System.Drawing.Imaging.ImageFormat]::Png)
+          $g.Dispose(); $bmp.Dispose()
+          Write-Host "screenshot saved: $out"
+          Get-Process -Name 'My Claude Launcher' -ErrorAction SilentlyContinue | Stop-Process -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-after-install
+          path: app-after-install.png
+          if-no-files-found: error
 
       - name: Silent uninstall
         shell: pwsh
@@ -55,7 +83,7 @@ jobs:
             ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } |
             Where-Object { $_.DisplayName -like '*Claude Launcher*' } | Select-Object -First 1
           if (-not $key) { throw 'uninstall key not found before uninstall' }
-          $un = $key.UninstallString.Trim('"')
+          $un = ($key.UninstallString -replace '"','').Trim()
           if (-not $un -or -not (Test-Path $un)) { throw "uninstaller missing: $un" }
           Write-Host "Uninstalling $un ..."
           Start-Process -FilePath $un -ArgumentList '/S' -Wait
