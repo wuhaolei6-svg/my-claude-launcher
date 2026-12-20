@@ -13,6 +13,7 @@ let environment;
 let config;
 let bundled = {};
 let busy = false;
+let installingChild = null;
 let state = { ready: false, busy: true, message: '正在检查环境…', workDir: '' };
 const settingsMode = process.argv.includes('--settings') || !app.isPackaged;
 const scriptDir = () => path.join(app.isPackaged ? process.resourcesPath : __dirname, 'scripts');
@@ -71,6 +72,13 @@ async function saveConfig(next) {
   await fs.rename(temporary, configPath());
 }
 
+function terminateInstall() {
+  if (!installingChild) return;
+  try {
+    spawn('taskkill.exe', ['/PID', String(installingChild.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+  } catch {}
+}
+
 function runInstaller(checkOnly, registry) {
   return new Promise((resolve, reject) => {
     const args = ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
@@ -78,6 +86,7 @@ function runInstaller(checkOnly, registry) {
     if (checkOnly) args.push('-CheckOnly');
     else args.push('-Registry', registry);
     const child = spawn('powershell.exe', args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    installingChild = child;
     let output = '';
     let errors = '';
     let timedOut = false;
@@ -97,6 +106,7 @@ function runInstaller(checkOnly, registry) {
     child.once('error', error => { clearTimeout(timer); reject(error); });
     child.once('close', code => {
       clearTimeout(timer);
+      if (installingChild === child) installingChild = null;
       if (timedOut) return reject(new Error('环境检测或安装超时，请检查网络后重试。'));
       if (code !== 0) return reject(new Error(errors || `环境脚本失败，退出码 ${code}。`));
       try { resolve(parseEnvironment(output)); } catch (error) { reject(error); }
@@ -187,7 +197,9 @@ if (!app.requestSingleInstanceLock()) {
     });
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     window.webContents.on('will-navigate', (event, url) => { if (url !== page) event.preventDefault(); });
-    window.on('close', event => { if (busy) { event.preventDefault(); notify({ message: '安装进行中，请等待完成后关闭。' }); } });
+    window.on('close', event => {
+      if (busy) { terminateInstall(); busy = false; notify({ message: '已停止安装，正在关闭…' }); }
+    });
     handle('launcher:state', async () => ({ state }));
     handle('launcher:key-page', async () => {
       await shell.openExternal('https://platform.deepseek.com/api_keys');
@@ -253,7 +265,8 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', event => {
-    // Never exit while npm/Node installation may still be changing the private environment.
-    if (busy) { event.preventDefault(); notify({ message: '安装进行中，请等待完成后关闭。' }); }
+    // Stop a still-running install and let the app exit, so the updater/installer
+    // can replace the executable instead of reporting "cannot be closed".
+    if (busy) { terminateInstall(); busy = false; notify({ message: '已停止安装，正在关闭…' }); }
   });
 }
