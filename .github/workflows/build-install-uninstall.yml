@@ -36,25 +36,19 @@ jobs:
       - name: Verify installed
         shell: pwsh
         run: |
-          $key = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue |
-            ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } |
-            Where-Object { $_.DisplayName -like '*Claude Launcher*' } | Select-Object -First 1
-          if (-not $key) { throw 'uninstall registry key not found' }
-          Write-Host "DisplayName=$($key.DisplayName) Version=$($key.DisplayVersion)"
-          $un = ($key.UninstallString -replace '"','').Trim()
-          $dir = Split-Path $un -Parent
+          # electron-builder NSIS oneClick perMachine:false installs to %LOCALAPPDATA%\Programs\<package-name>
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\my-claude-launcher'
           if (-not (Test-Path $dir)) { throw "install dir missing: $dir" }
           $appExe = Get-ChildItem $dir -Filter '*.exe' | Where-Object { $_.Name -notlike 'Uninstall*' } | Select-Object -First 1
           if (-not $appExe) { throw "app exe missing in $dir" }
+          $un = Get-ChildItem $dir -Filter 'Uninstall*.exe' | Select-Object -First 1
+          if (-not $un) { throw "uninstaller missing in $dir" }
           Write-Host "OK installed: $($appExe.FullName)"
 
       - name: Launch and capture UI
         shell: pwsh
         run: |
-          $key = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue |
-            ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } |
-            Where-Object { $_.DisplayName -like '*Claude Launcher*' } | Select-Object -First 1
-          $dir = Split-Path (($key.UninstallString -replace '"','').Trim()) -Parent
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\my-claude-launcher'
           $appExe = Get-ChildItem $dir -Filter '*.exe' | Where-Object { $_.Name -notlike 'Uninstall*' } | Select-Object -First 1
           Start-Process -FilePath $appExe.FullName -ArgumentList '--disable-gpu'
           Start-Sleep -Seconds 8
@@ -79,19 +73,18 @@ jobs:
       - name: Silent uninstall
         shell: pwsh
         run: |
-          $key = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue |
-            ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } |
-            Where-Object { $_.DisplayName -like '*Claude Launcher*' } | Select-Object -First 1
-          if (-not $key) { throw 'uninstall key not found before uninstall' }
-          $un = ($key.UninstallString -replace '"','').Trim()
-          if (-not $un -or -not (Test-Path $un)) { throw "uninstaller missing: $un" }
-          Write-Host "Uninstalling $un ..."
-          Start-Process -FilePath $un -ArgumentList '/S' -Wait
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\my-claude-launcher'
+          $un = Get-ChildItem $dir -Filter 'Uninstall*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $un) { throw "uninstaller missing in $dir" }
+          Write-Host "Uninstalling $($un.FullName) ..."
+          Start-Process -FilePath $un.FullName -ArgumentList '/S' -Wait
           Start-Sleep -Seconds 5
 
       - name: Verify removed
         shell: pwsh
         run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\my-claude-launcher'
+          if (Test-Path $dir) { throw "install dir still exists: $dir" }
           $key = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue |
             ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } |
             Where-Object { $_.DisplayName -like '*Claude Launcher*' }
